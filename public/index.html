@@ -1,68 +1,343 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nivel de Agua - Render</title>
-  <style>
-    body { font-family: Arial, sans-serif; max-width: 820px; margin: 25px auto; padding: 0 15px; }
-    .resumen { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 20px; }
-    .caja { border: 1px solid #ccc; border-radius: 8px; padding: 14px; min-width: 150px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Nivel de Agua</title>
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <h1>Monitoreo de Nivel de Agua</h1>
+  <!-- PANTALLA DE INICIO DE SESIÓN / REGISTRO -->
+  <div id="authView" class="auth-wrapper">
+    <h2 style="margin-top:0;">Monitoreo de Nivel de Agua</h2>
+    <p class="muted">Inicia sesión con tu correo y contraseña para entrar al sistema.</p>
 
-  <div class="resumen">
-    <div class="caja"><strong>Nivel:</strong> <span id="pct">-- %</span></div>
-    <div class="caja"><strong>Estado:</strong> <span id="estado">--</span></div>
-    <div class="caja"><strong>Altura agua:</strong> <span id="nivel">-- cm</span></div>
-    <div class="caja"><strong>Distancia:</strong> <span id="dist">-- cm</span></div>
-    <div class="caja"><strong>Ultima hora:</strong> <span id="hora">--</span></div>
+    <div class="tabs-auth">
+      <button id="btnTabLogin" class="active-nav" onclick="cambiarTabAuth('login')">Iniciar sesión</button>
+      <button id="btnTabRegistro" class="secondary" onclick="cambiarTabAuth('registro')">Registrarse</button>
+    </div>
+
+    <form id="formLogin" onsubmit="enviarLogin(event)">
+      <label>Correo electrónico</label>
+      <input type="email" id="loginEmail" required placeholder="admin@admin.com" />
+
+      <label>Contraseña</label>
+      <input type="password" id="loginPassword" required placeholder="•••••" />
+
+      <button type="submit" style="width:100%;">Iniciar sesión</button>
+    </form>
+
+    <form id="formRegistro" class="hidden" onsubmit="enviarRegistro(event)">
+      <label>Nombre</label>
+      <input type="text" id="regNombre" placeholder="Tu nombre" />
+
+      <label>Correo electrónico</label>
+      <input type="email" id="regEmail" required placeholder="correo@ejemplo.com" />
+
+      <label>Contraseña</label>
+      <input type="password" id="regPassword" required minlength="4" placeholder="Mínimo 4 caracteres" />
+
+      <button type="submit" style="width:100%;">Crear cuenta</button>
+    </form>
+
+    <div id="authMsg" class="msg-error"></div>
   </div>
 
-  <h3>Historial de mediciones</h3>
-  <table>
-    <thead>
-      <tr>
-        <th>Hora</th>
-        <th>Porcentaje</th>
-        <th>Nivel (cm)</th>
-        <th>Distancia (cm)</th>
-        <th>Estado</th>
-      </tr>
-    </thead>
-    <tbody id="cuerpoTabla"></tbody>
-  </table>
+  <!-- SISTEMA PRINCIPAL -->
+  <div id="appView" class="container hidden">
+    <header class="topbar">
+      <div class="menu-nav">
+        <button id="navDispositivos" class="active-nav" onclick="cambiarSeccion('dispositivos')">Dispositivos</button>
+        <button id="navAdmin" class="secondary hidden" onclick="cambiarSeccion('admin')">Administrador</button>
+      </div>
+
+      <div class="user-info">
+        <span id="usuarioActualTexto"></span>
+        <span id="rolBadge" class="badge"></span>
+        <button class="secondary" onclick="cerrarSesion()">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <!-- SECCIÓN 1: DISPOSITIVOS -->
+    <section id="secDispositivos">
+      <div class="panel">
+        <h2 style="margin-top:0;">Agregar dispositivo / sensor por token</h2>
+        <p class="muted">
+          Ingresa el <strong>token</strong> que envía o genera la tarjeta para enlazarla a Render y ver sus lecturas aquí.
+        </p>
+        <form class="add-box" onsubmit="agregarDispositivo(event)">
+          <div>
+            <label>Nombre del sensor (opcional)</label>
+            <input type="text" id="nuevoSensorNombre" placeholder="Ej. Tinaco azotea" />
+          </div>
+          <div>
+            <label>Token de la tarjeta</label>
+            <input type="text" id="nuevoSensorToken" required placeholder="Pega aquí el token de la tarjeta" />
+          </div>
+          <button type="submit">Agregar dispositivo</button>
+        </form>
+        <div id="deviceMsg" class="msg-ok"></div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;">Sensores / Dispositivos registrados</h3>
+        <div id="listaDispositivos" class="devices-grid"></div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 2: ADMINISTRADOR (SOLO VISIBLE CON SESIÓN ADMIN) -->
+    <section id="secAdmin" class="hidden">
+      <div class="panel">
+        <h2 style="margin-top:0;">Panel de Administrador</h2>
+        <p class="muted">Usuarios registrados en el sistema y dispositivos (sensores) que cada uno ha registrado.</p>
+        <div id="adminMsg" class="msg-error"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>Usuario</th>
+              <th>Correo</th>
+              <th>Rol</th>
+              <th>Dispositivos / Sensores registrados</th>
+            </tr>
+          </thead>
+          <tbody id="tablaAdminUsuarios"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
   <script>
-    async function actualizar() {
-      try {
-        const res = await fetch("/api/datos");
-        const data = await res.json();
-        const act = data.actual;
-        if (act) {
-          document.getElementById("pct").textContent = act.porcentaje + " %";
-          document.getElementById("estado").textContent = act.estado;
-          document.getElementById("nivel").textContent = act.nivel_cm + " cm";
-          document.getElementById("dist").textContent = act.distancia_cm + " cm";
-          document.getElementById("hora").textContent = act.hora;
+    const STORAGE_KEY = "agua_render_sesion";
+    let sesion = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    let timerRefresco = null;
+
+    function esAdmin() {
+      return Boolean(sesion && sesion.usuario && sesion.usuario.rol === "admin");
+    }
+
+    function aplicarPermisosMenu() {
+      const btnAdmin = document.getElementById("navAdmin");
+      if (esAdmin()) {
+        btnAdmin.classList.remove("hidden");
+      } else {
+        btnAdmin.classList.add("hidden");
+        if (!document.getElementById("secAdmin").classList.contains("hidden")) {
+          cambiarSeccion("dispositivos");
         }
-        const tbody = document.getElementById("cuerpoTabla");
-        tbody.innerHTML = "";
-        [...(data.historial || [])].reverse().forEach(item => {
-          const tr = document.createElement("tr");
-          tr.innerHTML = `<td>${item.hora}</td><td>${item.porcentaje} %</td><td>${item.nivel_cm} cm</td><td>${item.distancia_cm} cm</td><td>${item.estado}</td>`;
-          tbody.appendChild(tr);
-        });
-      } catch (e) {
-        console.error(e);
       }
     }
-    actualizar();
-    setInterval(actualizar, 3000);
+
+    function cambiarTabAuth(tab) {
+      document.getElementById("authMsg").textContent = "";
+      const esLogin = tab === "login";
+      document.getElementById("formLogin").classList.toggle("hidden", !esLogin);
+      document.getElementById("formRegistro").classList.toggle("hidden", esLogin);
+      document.getElementById("btnTabLogin").className = esLogin ? "active-nav" : "secondary";
+      document.getElementById("btnTabRegistro").className = !esLogin ? "active-nav" : "secondary";
+    }
+
+    async function enviarLogin(e) {
+      e.preventDefault();
+      document.getElementById("authMsg").textContent = "";
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("authMsg").textContent = data.error || "Error al iniciar sesión";
+        return;
+      }
+      guardarSesion(data);
+    }
+
+    async function enviarRegistro(e) {
+      e.preventDefault();
+      document.getElementById("authMsg").textContent = "";
+      const nombre = document.getElementById("regNombre").value.trim();
+      const email = document.getElementById("regEmail").value.trim();
+      const password = document.getElementById("regPassword").value;
+
+      const res = await fetch("/api/registro", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre, email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("authMsg").textContent = data.error || "Error al registrarse";
+        return;
+      }
+      guardarSesion(data);
+    }
+
+    function guardarSesion(data) {
+      sesion = { token: data.token, usuario: data.usuario };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sesion));
+      mostrarApp();
+    }
+
+    function cerrarSesion() {
+      sesion = null;
+      localStorage.removeItem(STORAGE_KEY);
+      if (timerRefresco) clearInterval(timerRefresco);
+      document.getElementById("appView").classList.add("hidden");
+      document.getElementById("authView").classList.remove("hidden");
+      cambiarTabAuth("login");
+    }
+
+    function cambiarSeccion(sec) {
+      if (sec === "admin" && !esAdmin()) {
+        sec = "dispositivos";
+      }
+
+      const esDisp = sec === "dispositivos";
+      document.getElementById("secDispositivos").classList.toggle("hidden", !esDisp);
+      document.getElementById("secAdmin").classList.toggle("hidden", esDisp);
+      document.getElementById("navDispositivos").className = esDisp ? "active-nav" : "secondary";
+      document.getElementById("navAdmin").className = !esDisp ? "active-nav" : "secondary";
+
+      if (esDisp) {
+        cargarDispositivos();
+      } else {
+        cargarAdmin();
+      }
+    }
+
+    async function agregarDispositivo(e) {
+      e.preventDefault();
+      const msg = document.getElementById("deviceMsg");
+      msg.style.color = "#4ade80";
+      msg.textContent = "";
+
+      const nombre = document.getElementById("nuevoSensorNombre").value.trim();
+      const token = document.getElementById("nuevoSensorToken").value.trim();
+
+      const res = await fetch("/api/dispositivos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${sesion.token}`
+        },
+        body: JSON.stringify({ nombre, token })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.style.color = "#f87171";
+        msg.textContent = data.error || "No se pudo agregar el dispositivo";
+        return;
+      }
+
+      document.getElementById("nuevoSensorNombre").value = "";
+      document.getElementById("nuevoSensorToken").value = "";
+      msg.textContent = `Dispositivo "${data.dispositivo.nombre}" vinculado con token.`;
+      cargarDispositivos();
+    }
+
+    async function cargarDispositivos() {
+      if (!sesion) return;
+      const res = await fetch("/api/dispositivos", {
+        headers: { "Authorization": `Bearer ${sesion.token}` }
+      });
+      if (res.status === 401) return cerrarSesion();
+      const data = await res.json();
+      const contenedor = document.getElementById("listaDispositivos");
+      const lista = data.dispositivos || [];
+
+      if (lista.length === 0) {
+        contenedor.innerHTML = `<p class="muted">Aún no tienes sensores vinculados. Agrega uno usando su token arriba.</p>`;
+        return;
+      }
+
+      contenedor.innerHTML = lista.map((dev) => {
+        const act = dev.ultimoEstado;
+        const pct = act ? Math.max(0, Math.min(100, Number(act.porcentaje) || 0)) : 0;
+        return `
+          <div class="device-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>${escapeHtml(dev.nombre)}</strong>
+              <span class="badge">${act ? escapeHtml(act.estado) : "Sin datos"}</span>
+            </div>
+            <div class="muted" style="margin-top:4px;">Token: <code>${escapeHtml(dev.token)}</code></div>
+            <div class="bar-bg">
+              <div class="bar-fill" style="width:${pct}%"></div>
+            </div>
+            <div class="metrics">
+              <div class="metric"><strong>Nivel:</strong> ${act ? `${pct} %` : "-- %"}</div>
+              <div class="metric"><strong>Altura agua:</strong> ${act ? `${act.nivel_cm} cm` : "-- cm"}</div>
+              <div class="metric"><strong>Distancia:</strong> ${act ? `${act.distancia_cm} cm` : "-- cm"}</div>
+              <div class="metric"><strong>Última hora:</strong> ${act ? escapeHtml(act.hora) : "--"}</div>
+            </div>
+            <div class="muted">Propietario: ${escapeHtml(dev.ownerEmail || "Sin asignar")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function cargarAdmin() {
+      if (!sesion) return;
+      const msg = document.getElementById("adminMsg");
+      const tbody = document.getElementById("tablaAdminUsuarios");
+      msg.textContent = "";
+
+      const res = await fetch("/api/admin/resumen", {
+        headers: { "Authorization": `Bearer ${sesion.token}` }
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        tbody.innerHTML = "";
+        msg.textContent = data.error || "Solo el administrador puede ver este panel.";
+        return;
+      }
+
+      tbody.innerHTML = (data.usuarios || []).map((u) => {
+        const devsTexto = u.dispositivos && u.dispositivos.length > 0
+          ? u.dispositivos.map((d) => `• <strong>${escapeHtml(d.nombre)}</strong> (<code>${escapeHtml(d.token)}</code>)`).join("<br>")
+          : `<span class="muted">Sin sensores registrados</span>`;
+
+        return `
+          <tr>
+            <td>${escapeHtml(u.nombre)}</td>
+            <td>${escapeHtml(u.email)}</td>
+            <td><span class="badge">${escapeHtml(u.rol)}</span></td>
+            <td>${devsTexto}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function mostrarApp() {
+      document.getElementById("authView").classList.add("hidden");
+      document.getElementById("appView").classList.remove("hidden");
+      document.getElementById("usuarioActualTexto").textContent = sesion.usuario.email;
+      document.getElementById("rolBadge").textContent = sesion.usuario.rol;
+      aplicarPermisosMenu();
+
+      cambiarSeccion("dispositivos");
+      if (timerRefresco) clearInterval(timerRefresco);
+      timerRefresco = setInterval(() => {
+        if (!document.getElementById("secDispositivos").classList.contains("hidden")) {
+          cargarDispositivos();
+        }
+      }, 3000);
+    }
+
+    if (sesion && sesion.token) {
+      mostrarApp();
+    }
   </script>
 </body>
 </html>
