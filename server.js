@@ -3,6 +3,7 @@ const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const TOKEN_ESPERADO = process.env.API_TOKEN || "MI_TOKEN_SECRETO_123";
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
@@ -12,6 +13,12 @@ const historial = [];
 const MAX_HISTORIAL = 50;
 
 app.post("/api/cambio", (req, res) => {
+  const tokenRecibido = req.header("x-token") || (req.body && req.body.token);
+
+  if (!tokenRecibido || tokenRecibido !== TOKEN_ESPERADO) {
+    return res.status(401).json({ ok: false, error: "Token invalido o faltante" });
+  }
+
   const { distancia_cm, nivel_cm, porcentaje, estado, altura_cm } = req.body || {};
 
   if (
